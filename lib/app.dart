@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:my_project/core/connectivity_controller.dart';
 import 'package:my_project/core/di/app_dependencies.dart';
 import 'package:my_project/core/navigation/app_router.dart';
 import 'package:my_project/core/theme/app_theme.dart';
@@ -18,6 +19,11 @@ class ToiletTrackerApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
+        ChangeNotifierProvider<ConnectivityController>(
+          create: (_) => ConnectivityController(
+            connectivity: dependencies.connectivity,
+          )..initialize(),
+        ),
         ChangeNotifierProvider<AuthController>(
           create: (_) => AuthController(
             authenticateUser: dependencies.authenticateUser,

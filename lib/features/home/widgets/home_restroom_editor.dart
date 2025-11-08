@@ -14,11 +14,11 @@ class _RestroomEditorSheetState extends State<_RestroomEditorSheet> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
   late final TextEditingController _addressController;
-  late final TextEditingController _ratingController;
   late RestroomStatus _status;
   late bool _isFavorite;
   late geo.LatLng _selectedLocation;
   bool _isSubmitting = false;
+  bool _isFetchingAddress = false;
 
   @override
   void initState() {
@@ -26,22 +26,26 @@ class _RestroomEditorSheetState extends State<_RestroomEditorSheet> {
     final initial = widget.initial;
     _nameController = TextEditingController(text: initial?.name ?? '');
     _addressController = TextEditingController(text: initial?.address ?? '');
-    _ratingController = TextEditingController(
-      text: initial?.rating.toStringAsFixed(1) ?? '4.5',
-    );
     _status = initial?.status ?? RestroomStatus.open;
     _isFavorite = initial?.isFavorite ?? false;
     _selectedLocation = geo.LatLng(
       initial?.latitude ?? _defaultMapCenter.latitude,
       initial?.longitude ?? _defaultMapCenter.longitude,
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      if (_addressController.text.trim().isEmpty) {
+        unawaited(_fetchAddressFor(_selectedLocation));
+      }
+    });
   }
 
   @override
   void dispose() {
     _nameController.dispose();
     _addressController.dispose();
-    _ratingController.dispose();
     super.dispose();
   }
 
@@ -81,28 +85,25 @@ class _RestroomEditorSheetState extends State<_RestroomEditorSheet> {
             AppTextField(
               label: 'Address',
               controller: _addressController,
+              readOnly: true,
+              helperText:
+                  'Address fills automatically from the selected map marker.',
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
-                  return 'Address is required';
+                  return 'Select a location on the map to fetch the address';
                 }
                 return null;
               },
-            ),
-            const SizedBox(height: 16),
-            AppTextField(
-              label: 'Rating (0-5)',
-              controller: _ratingController,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              validator: (value) {
-                final input = value?.replaceAll(',', '.') ?? '';
-                final rating = double.tryParse(input);
-                if (rating == null || rating < 0 || rating > 5) {
-                  return 'Rating must be between 0 and 5';
-                }
-                return null;
-              },
+              suffixIcon: _isFetchingAddress
+                  ? const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : null,
             ),
             const SizedBox(height: 16),
             Container(
@@ -200,7 +201,82 @@ class _RestroomEditorSheetState extends State<_RestroomEditorSheet> {
     }
     setState(() {
       _selectedLocation = selected;
+      _addressController.text = _formatFallbackAddress(selected);
     });
+    unawaited(_fetchAddressFor(selected));
+  }
+
+  Future<void> _fetchAddressFor(geo.LatLng location) async {
+    setState(() {
+      _isFetchingAddress = true;
+    });
+
+    try {
+      final placemarks = await placemarkFromCoordinates(
+        location.latitude,
+        location.longitude,
+      );
+      if (!mounted) {
+        return;
+      }
+      if (placemarks.isNotEmpty) {
+        final formatted = _formatPlacemark(placemarks.first);
+        _addressController.text = formatted;
+      } else if (_addressController.text.trim().isEmpty) {
+        _addressController.text = _formatFallbackAddress(location);
+      }
+    } on Exception {
+      if (!mounted) {
+        return;
+      }
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Cannot load address for this location. '
+              'Try picking a nearby point on the map.',
+            ),
+          ),
+        );
+      if (_addressController.text.trim().isEmpty) {
+        _addressController.text = _formatFallbackAddress(location);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isFetchingAddress = false;
+        });
+      }
+    }
+  }
+
+  String _formatPlacemark(Placemark placemark) {
+    final segments = <String>[
+      placemark.street ?? '',
+      placemark.thoroughfare ?? '',
+      placemark.subThoroughfare ?? '',
+      if ((placemark.street ?? '').trim().isEmpty &&
+          (placemark.thoroughfare ?? '').trim().isEmpty &&
+          (placemark.subThoroughfare ?? '').trim().isEmpty)
+        placemark.name ?? '',
+      placemark.subLocality ?? '',
+      placemark.locality ?? '',
+      placemark.administrativeArea ?? '',
+      placemark.country ?? '',
+    ].where((segment) => segment.trim().isNotEmpty).toList();
+
+    if (segments.isEmpty) {
+      return 'Unknown address';
+    }
+    return segments.join(', ');
+  }
+
+  String _formatFallbackAddress(geo.LatLng location) {
+    final lat = location.latitude.toStringAsFixed(6);
+    final lng = location.longitude.toStringAsFixed(6);
+    return 'Coordinates: $lat, $lng';
   }
 
   String _formatCoordinate(double value) {
@@ -221,16 +297,19 @@ class _RestroomEditorSheetState extends State<_RestroomEditorSheet> {
       _isSubmitting = true;
     });
 
-    final rating = double.parse(_ratingController.text.replaceAll(',', '.'));
     final latitude = _selectedLocation.latitude;
     final longitude = _selectedLocation.longitude;
+    final addressText = _addressController.text.trim();
+    final address = addressText.isEmpty ? 'Unknown address' : addressText;
+    if (addressText.isEmpty) {
+      _addressController.text = address;
+    }
 
     try {
       if (widget.initial == null) {
         await widget.controller.addRestroom(
           name: _nameController.text.trim(),
-          address: _addressController.text.trim(),
-          rating: rating,
+          address: address,
           status: _status,
           latitude: latitude,
           longitude: longitude,
@@ -240,8 +319,7 @@ class _RestroomEditorSheetState extends State<_RestroomEditorSheet> {
         await widget.controller.updateRestroom(
           id: widget.initial!.id,
           name: _nameController.text.trim(),
-          address: _addressController.text.trim(),
-          rating: rating,
+          address: address,
           status: _status,
           latitude: latitude,
           longitude: longitude,

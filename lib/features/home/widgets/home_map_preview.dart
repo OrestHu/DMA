@@ -13,8 +13,8 @@ class _MapPreview extends StatefulWidget {
 
   final bool isWide;
   final List<Restroom> restrooms;
-  final Set<String> highlightedIds;
-  final String? selectedId;
+  final Set<int> highlightedIds;
+  final int? selectedId;
   final void Function(bool isActive) onLocationActiveChanged;
   final void Function(geo.LatLng? location) onUserLocationChanged;
 
@@ -35,6 +35,7 @@ class _MapPreviewState extends State<_MapPreview> {
   double? _pendingLocationZoom;
   bool _locationServiceEnabled = false;
   LocationPermission? _locationPermission;
+  bool _detailsSheetOpen = false;
 
   bool get _usesGoogleMaps =>
       !kIsWeb &&
@@ -309,6 +310,25 @@ class _MapPreviewState extends State<_MapPreview> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  void _handleRestroomSelected(Restroom restroom) {
+    unawaited(moveToRestroom(restroom));
+    unawaited(_showRestroomDetails(restroom));
+  }
+
+  Future<void> _showRestroomDetails(Restroom restroom) async {
+    if (!mounted || _detailsSheetOpen) {
+      return;
+    }
+
+    _detailsSheetOpen = true;
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      builder: (context) => _RestroomDetailsSheet(restroom: restroom),
+    );
+    _detailsSheetOpen = false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final mapHeight = widget.isWide ? 400.0 : 340.0;
@@ -469,6 +489,7 @@ class _MapPreviewState extends State<_MapPreview> {
         highlightedIds: widget.highlightedIds,
         userLocation: _userLocation,
         onMapCreated: _handleGoogleMapCreated,
+        onMarkerTap: _handleRestroomSelected,
       );
     }
 
@@ -512,14 +533,18 @@ class _MapPreviewState extends State<_MapPreview> {
                 width: widget.highlightedIds.contains(restroom.id) ? 44 : 34,
                 height: widget.highlightedIds.contains(restroom.id) ? 44 : 34,
                 alignment: Alignment.center,
-                child: Icon(
-                  widget.highlightedIds.contains(restroom.id)
-                      ? Icons.location_on
-                      : Icons.wc,
-                  color: widget.highlightedIds.contains(restroom.id)
-                      ? Colors.redAccent
-                      : Colors.blueAccent,
-                  size: widget.highlightedIds.contains(restroom.id) ? 34 : 28,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _handleRestroomSelected(restroom),
+                  child: Icon(
+                    widget.highlightedIds.contains(restroom.id)
+                        ? Icons.location_on
+                        : Icons.wc,
+                    color: widget.highlightedIds.contains(restroom.id)
+                        ? Colors.redAccent
+                        : Colors.blueAccent,
+                    size: widget.highlightedIds.contains(restroom.id) ? 34 : 28,
+                  ),
                 ),
               ),
             ),
@@ -541,7 +566,7 @@ class _MapPreviewState extends State<_MapPreview> {
     );
   }
 
-  Restroom? _restroomById(String id) {
+  Restroom? _restroomById(int id) {
     for (final restroom in widget.restrooms) {
       if (restroom.id == id) {
         return restroom;
@@ -658,15 +683,17 @@ class _GooglePlatformMap extends StatelessWidget {
     required this.zoom,
     required this.highlightedIds,
     required this.onMapCreated,
+    required this.onMarkerTap,
     this.userLocation,
   });
 
   final geo.LatLng center;
   final List<Restroom> locations;
   final double zoom;
-  final Set<String> highlightedIds;
+  final Set<int> highlightedIds;
   final geo.LatLng? userLocation;
   final void Function(gmaps.GoogleMapController controller) onMapCreated;
+  final void Function(Restroom restroom) onMarkerTap;
 
   @override
   Widget build(BuildContext context) {
@@ -677,15 +704,12 @@ class _GooglePlatformMap extends StatelessWidget {
     final markers = locations
         .map(
           (restroom) => gmaps.Marker(
-            markerId: gmaps.MarkerId(restroom.id),
+            markerId: gmaps.MarkerId(restroom.id.toString()),
             position: gmaps.LatLng(restroom.latitude, restroom.longitude),
             icon: highlightedIds.contains(restroom.id)
                 ? highlightedIcon
                 : standardIcon,
-            infoWindow: gmaps.InfoWindow(
-              title: restroom.name,
-              snippet: restroom.address,
-            ),
+            onTap: () => onMarkerTap(restroom),
           ),
         )
         .toSet();

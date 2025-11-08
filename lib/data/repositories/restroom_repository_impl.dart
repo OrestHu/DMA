@@ -32,8 +32,7 @@ class RestroomRepositoryImpl implements RestroomRepository {
     final stored = await _localDataSource.readFilter();
     if (stored == null) {
       const fallback = RestroomFilter();
-      await _localDataSource
-          .saveFilter(RestroomFilterDto.fromDomain(fallback));
+      await _localDataSource.saveFilter(RestroomFilterDto.fromDomain(fallback));
       return fallback;
     }
     return stored.toDomain();
@@ -48,9 +47,8 @@ class RestroomRepositoryImpl implements RestroomRepository {
   List<RestroomDto> _defaultRestrooms() {
     return const <RestroomDto>[
       RestroomDto(
-        id: 'central-park',
+        id: 1,
         name: 'Central Park Restroom',
-        distanceMeters: 250,
         rating: 4.5,
         status: RestroomStatus.open,
         address: '5th Ave & E 66th St, New York',
@@ -59,9 +57,8 @@ class RestroomRepositoryImpl implements RestroomRepository {
         isFavorite: false,
       ),
       RestroomDto(
-        id: 'union-station',
+        id: 2,
         name: 'Union Station Facilities',
-        distanceMeters: 700,
         rating: 4.2,
         status: RestroomStatus.closingSoon,
         address: '50 Massachusetts Ave NE, Washington',
@@ -70,9 +67,8 @@ class RestroomRepositoryImpl implements RestroomRepository {
         isFavorite: false,
       ),
       RestroomDto(
-        id: 'mall-plaza',
+        id: 3,
         name: 'Mall Plaza Services',
-        distanceMeters: 1100,
         rating: 4,
         status: RestroomStatus.restricted,
         address: '245 Market St, San Francisco',

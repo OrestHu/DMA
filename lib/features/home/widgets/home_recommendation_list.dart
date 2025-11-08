@@ -10,6 +10,7 @@ class _RecommendationList extends StatelessWidget {
     required this.selectedRestroomId,
     required this.userLocation,
     required this.locationActive,
+    required this.onToggleFavorite,
   });
 
   static const double _nearbyRadiusMeters = 500;
@@ -19,9 +20,10 @@ class _RecommendationList extends StatelessWidget {
   final Future<void> Function(Restroom restroom) onEdit;
   final Future<void> Function(Restroom restroom) onDelete;
   final void Function(Restroom restroom) onShowOnMap;
-  final String? selectedRestroomId;
+  final int? selectedRestroomId;
   final geo.LatLng? userLocation;
   final bool locationActive;
+  final Future<void> Function(Restroom restroom) onToggleFavorite;
 
   @override
   Widget build(BuildContext context) {
@@ -69,12 +71,12 @@ class _RecommendationList extends StatelessWidget {
             else
               ..._buildNearbyRestrooms(
                 context: context,
-                controller: controller,
                 state: state,
                 userLocation: userLocation!,
                 onEdit: onEdit,
                 onDelete: onDelete,
                 onShowOnMap: onShowOnMap,
+                onToggleFavorite: onToggleFavorite,
               ),
             const SizedBox(height: 12),
             Align(
@@ -93,12 +95,12 @@ class _RecommendationList extends StatelessWidget {
 
   List<Widget> _buildNearbyRestrooms({
     required BuildContext context,
-    required RestroomController controller,
     required RestroomState state,
     required geo.LatLng userLocation,
     required Future<void> Function(Restroom restroom) onEdit,
     required Future<void> Function(Restroom restroom) onDelete,
     required void Function(Restroom restroom) onShowOnMap,
+    required Future<void> Function(Restroom restroom) onToggleFavorite,
   }) {
     final nearby = _nearbyRestrooms(state, userLocation);
     if (nearby.isEmpty) {
@@ -118,8 +120,7 @@ class _RecommendationList extends StatelessWidget {
       items.add(
         _RestroomCard(
           restroom: restroom,
-          onToggleFavorite: () =>
-              unawaited(controller.toggleFavorite(restroom.id)),
+          onToggleFavorite: () => unawaited(onToggleFavorite(restroom)),
           onEdit: () => onEdit(restroom),
           onDelete: () => onDelete(restroom),
           onShowOnMap: () => onShowOnMap(restroom),

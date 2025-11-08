@@ -15,11 +15,12 @@ class _HomeContent extends StatelessWidget {
     required this.locationActive,
     required this.onLocationActiveChanged,
     required this.onUserLocationChanged,
+    required this.onToggleFavorite,
   });
 
   final GlobalKey<_MapPreviewState> mapKey;
-  final Set<String> highlightedIds;
-  final String? selectedRestroomId;
+  final Set<int> highlightedIds;
+  final int? selectedRestroomId;
   final RestroomController controller;
   final RestroomState state;
   final bool isWide;
@@ -30,6 +31,7 @@ class _HomeContent extends StatelessWidget {
   final bool locationActive;
   final void Function(bool isActive) onLocationActiveChanged;
   final void Function(geo.LatLng? location) onUserLocationChanged;
+  final Future<void> Function(Restroom restroom) onToggleFavorite;
 
   @override
   Widget build(BuildContext context) {
@@ -51,6 +53,7 @@ class _HomeContent extends StatelessWidget {
       onShowOnMap: onShowOnMap,
       userLocation: userLocation,
       locationActive: locationActive,
+      onToggleFavorite: onToggleFavorite,
     );
 
     if (isWide) {

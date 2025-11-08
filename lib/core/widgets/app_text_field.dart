@@ -9,6 +9,11 @@ class AppTextField extends StatelessWidget {
     this.textInputAction = TextInputAction.next,
     this.validator,
     this.onFieldSubmitted,
+    this.readOnly = false,
+    this.enabled = true,
+    this.suffixIcon,
+    this.helperText,
+    this.onTap,
     super.key,
   });
 
@@ -19,6 +24,11 @@ class AppTextField extends StatelessWidget {
   final TextInputAction textInputAction;
   final String? Function(String?)? validator;
   final ValueChanged<String>? onFieldSubmitted;
+  final bool readOnly;
+  final bool enabled;
+  final Widget? suffixIcon;
+  final String? helperText;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -29,7 +39,14 @@ class AppTextField extends StatelessWidget {
       textInputAction: textInputAction,
       validator: validator,
       onFieldSubmitted: onFieldSubmitted,
-      decoration: InputDecoration(labelText: label),
+      readOnly: readOnly,
+      enabled: enabled,
+      onTap: onTap,
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: helperText,
+        suffixIcon: suffixIcon,
+      ),
     );
   }
 }

@@ -4,7 +4,7 @@ class _FavoriteSection extends StatelessWidget {
   const _FavoriteSection({required this.favorites, required this.onUnfavorite});
 
   final List<Restroom> favorites;
-  final ValueChanged<String> onUnfavorite;
+  final ValueChanged<int> onUnfavorite;
 
   @override
   Widget build(BuildContext context) {

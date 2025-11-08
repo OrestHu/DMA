@@ -24,10 +24,12 @@ class RestroomController extends ChangeNotifier {
   final SaveRecommendedRestrooms _saveRecommendedRestrooms;
   final GetRestroomFilter _getRestroomFilter;
   final SaveRestroomFilter _saveRestroomFilter;
+  static const geo.Distance _distanceCalculator = geo.Distance();
 
   RestroomState _state = const RestroomState.loading();
   bool _initialized = false;
   bool _isLoading = false;
+  geo.LatLng? _userLocation;
 
   RestroomState get state => _state;
 
@@ -41,6 +43,29 @@ class RestroomController extends ChangeNotifier {
 
   Future<void> refresh() async {
     await _loadData(forceReload: true);
+  }
+
+  void updateUserLocation(geo.LatLng? location) {
+    final hasChanged = !_locationsEqual(_userLocation, location);
+    if (!hasChanged) {
+      return;
+    }
+    _userLocation = location;
+
+    final current = _ensureLoaded();
+    if (current == null) {
+      return;
+    }
+
+    final restroomsWithDistances = _applyUserLocation(current.restrooms);
+    final filtered = _applyFilter(restroomsWithDistances, current.filter);
+    _emit(
+      RestroomState.loaded(
+        restrooms: restroomsWithDistances,
+        filteredRestrooms: filtered,
+        filter: current.filter,
+      ),
+    );
   }
 
   Future<void> updateSearch(String query) async {
@@ -99,7 +124,7 @@ class RestroomController extends ChangeNotifier {
     await _persistFilter(freshFilter, current.restrooms);
   }
 
-  Future<void> toggleFavorite(String restroomId) async {
+  Future<void> toggleFavorite(int restroomId) async {
     final current = _ensureLoaded();
     if (current == null) {
       return;
@@ -119,36 +144,28 @@ class RestroomController extends ChangeNotifier {
   Future<void> addRestroom({
     required String name,
     required String address,
-    required double rating,
     required RestroomStatus status,
     required double latitude,
     required double longitude,
     bool isFavorite = false,
-    int? distanceMeters,
   }) async {
     final current = _ensureLoaded();
     if (current == null) {
       return;
     }
 
-    final sanitizedRating = rating.clamp(0, 5).toDouble();
     final sanitizedLatitude = latitude.clamp(-90.0, 90.0).toDouble();
     final sanitizedLongitude = longitude.clamp(-180.0, 180.0).toDouble();
-    final sanitizedDistance =
-        (distanceMeters ??
-                _estimateDistanceMeters(
-                  current.restrooms,
-                  sanitizedLatitude,
-                  sanitizedLongitude,
-                ))
-            .clamp(0, 100000)
-            .toInt();
+    final sanitizedDistance = _computeDistanceMeters(
+      sanitizedLatitude,
+      sanitizedLongitude,
+    );
 
     final restroom = Restroom(
-      id: _generateRestroomId(name),
+      id: _generateRestroomId(),
       name: name.trim(),
       distanceMeters: sanitizedDistance,
-      rating: sanitizedRating,
+      rating: 0,
       status: status,
       address: address.trim(),
       latitude: sanitizedLatitude,
@@ -162,15 +179,13 @@ class RestroomController extends ChangeNotifier {
   }
 
   Future<void> updateRestroom({
-    required String id,
+    required int id,
     required String name,
     required String address,
-    required double rating,
     required RestroomStatus status,
     required double latitude,
     required double longitude,
     bool? isFavorite,
-    int? distanceMeters,
   }) async {
     final current = _ensureLoaded();
     if (current == null) {
@@ -188,18 +203,12 @@ class RestroomController extends ChangeNotifier {
       return;
     }
 
-    final sanitizedRating = rating.clamp(0, 5).toDouble();
     final sanitizedLatitude = latitude.clamp(-90.0, 90.0).toDouble();
     final sanitizedLongitude = longitude.clamp(-180.0, 180.0).toDouble();
-    final sanitizedDistance =
-        (distanceMeters ??
-                _estimateDistanceMeters(
-                  current.restrooms.where((restroom) => restroom.id != id),
-                  sanitizedLatitude,
-                  sanitizedLongitude,
-                ))
-            .clamp(0, 100000)
-            .toInt();
+    final sanitizedDistance = _computeDistanceMeters(
+      sanitizedLatitude,
+      sanitizedLongitude,
+    );
 
     final updatedRestrooms = current.restrooms
         .map(
@@ -208,7 +217,6 @@ class RestroomController extends ChangeNotifier {
                   name: name.trim(),
                   address: address.trim(),
                   distanceMeters: sanitizedDistance,
-                  rating: sanitizedRating,
                   status: status,
                   latitude: sanitizedLatitude,
                   longitude: sanitizedLongitude,
@@ -221,7 +229,7 @@ class RestroomController extends ChangeNotifier {
     await _persistRestrooms(updatedRestrooms, current.filter);
   }
 
-  Future<void> deleteRestroom(String id) async {
+  Future<void> deleteRestroom(int id) async {
     final current = _ensureLoaded();
     if (current == null) {
       return;
@@ -229,6 +237,27 @@ class RestroomController extends ChangeNotifier {
 
     final updatedRestrooms = current.restrooms
         .where((restroom) => restroom.id != id)
+        .toList(growable: false);
+
+    await _persistRestrooms(updatedRestrooms, current.filter);
+  }
+
+  Future<void> rateRestroom({
+    required int restroomId,
+    required double value,
+  }) async {
+    final current = _ensureLoaded();
+    if (current == null) {
+      return;
+    }
+
+    final clampedValue = value.clamp(1, 5).toDouble();
+    final updatedRestrooms = current.restrooms
+        .map(
+          (restroom) => restroom.id == restroomId
+              ? restroom.copyWith(rating: clampedValue)
+              : restroom,
+        )
         .toList(growable: false);
 
     await _persistRestrooms(updatedRestrooms, current.filter);
@@ -258,12 +287,13 @@ class RestroomController extends ChangeNotifier {
 
     try {
       final restrooms = await _getRecommendedRestrooms();
+      final restroomsWithDistances = _applyUserLocation(restrooms);
       final filter = await _getRestroomFilter();
-      final filtered = _applyFilter(restrooms, filter);
+      final filtered = _applyFilter(restroomsWithDistances, filter);
 
       _emit(
         RestroomState.loaded(
-          restrooms: restrooms,
+          restrooms: restroomsWithDistances,
           filteredRestrooms: filtered,
           filter: filter,
         ),
@@ -291,63 +321,95 @@ class RestroomController extends ChangeNotifier {
     notifyListeners();
   }
 
-  int _estimateDistanceMeters(
-    Iterable<Restroom> restrooms,
-    double latitude,
-    double longitude,
-  ) {
+  List<Restroom> _applyUserLocation(List<Restroom> restrooms) {
     if (restrooms.isEmpty) {
-      return 500;
+      return restrooms;
     }
+    final location = _userLocation;
+    var hasChanges = false;
+    final updated = <Restroom>[];
 
-    const distance = geo.Distance();
-    final target = geo.LatLng(latitude, longitude);
-    double? nearest;
+    if (location == null) {
+      for (final restroom in restrooms) {
+        if (restroom.distanceMeters != 0) {
+          hasChanges = true;
+          updated.add(restroom.copyWith(distanceMeters: 0));
+        } else {
+          updated.add(restroom);
+        }
+      }
+      return hasChanges ? updated : restrooms;
+    }
 
     for (final restroom in restrooms) {
-      final value = distance.as(
-        geo.LengthUnit.Meter,
-        geo.LatLng(restroom.latitude, restroom.longitude),
-        target,
+      final distanceMeters = _distanceToLocation(
+        restroom.latitude,
+        restroom.longitude,
+        location,
       );
-      if (!value.isFinite) {
-        continue;
-      }
-      if (nearest == null || value < nearest) {
-        nearest = value;
+      if (restroom.distanceMeters != distanceMeters) {
+        hasChanges = true;
+        updated.add(restroom.copyWith(distanceMeters: distanceMeters));
+      } else {
+        updated.add(restroom);
       }
     }
+    return hasChanges ? updated : restrooms;
+  }
 
-    if (nearest == null) {
-      return 500;
+  int _computeDistanceMeters(double latitude, double longitude) {
+    final location = _userLocation;
+    if (location == null) {
+      return 0;
     }
+    return _distanceToLocation(latitude, longitude, location);
+  }
 
-    final clamped = nearest.clamp(0, 100000).toDouble();
-    return clamped.round();
+  int _distanceToLocation(
+    double latitude,
+    double longitude,
+    geo.LatLng target,
+  ) {
+    final value = _distanceCalculator.as(
+      geo.LengthUnit.Meter,
+      geo.LatLng(latitude, longitude),
+      target,
+    );
+    if (!value.isFinite) {
+      return 0;
+    }
+    return value.clamp(0, 100000).round();
+  }
+
+  bool _locationsEqual(geo.LatLng? a, geo.LatLng? b) {
+    if (identical(a, b)) {
+      return true;
+    }
+    if (a == null || b == null) {
+      return a == null && b == null;
+    }
+    return (a.latitude - b.latitude).abs() < 1e-6 &&
+        (a.longitude - b.longitude).abs() < 1e-6;
   }
 
   Future<void> _persistRestrooms(
     List<Restroom> restrooms,
     RestroomFilter filter,
   ) async {
-    await _saveRecommendedRestrooms(restrooms);
-    final filtered = _applyFilter(restrooms, filter);
+    final restroomsWithDistances = _applyUserLocation(restrooms);
+    await _saveRecommendedRestrooms(restroomsWithDistances);
+    final filtered = _applyFilter(restroomsWithDistances, filter);
     _emit(
       RestroomState.loaded(
-        restrooms: restrooms,
+        restrooms: restroomsWithDistances,
         filteredRestrooms: filtered,
         filter: filter,
       ),
     );
   }
 
-  String _generateRestroomId(String name) {
-    final sanitized = name.trim().toLowerCase().replaceAll(
-      RegExp(r'[^a-z0-9]+'),
-      '-',
-    );
-    final timestamp = DateTime.now().microsecondsSinceEpoch;
-    return '$sanitized-$timestamp';
+  int _generateRestroomId() {
+    return DateTime.now().microsecondsSinceEpoch;
   }
 }
 

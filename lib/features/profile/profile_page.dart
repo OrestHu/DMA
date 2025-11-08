@@ -75,6 +75,35 @@ class ProfilePage extends StatelessWidget {
                         PrimaryButton(
                           label: 'Log out',
                           onPressed: () async {
+                            final shouldLogout = await showDialog<bool>(
+                                  context: context,
+                                  builder: (context) {
+                                    return AlertDialog(
+                                      title: const Text('Log out'),
+                                      content: const Text(
+                                        'Are you sure you want to end your '
+                                        'session?',
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(context, false),
+                                          child: const Text('Cancel'),
+                                        ),
+                                        FilledButton(
+                                          onPressed: () =>
+                                              Navigator.pop(context, true),
+                                          child: const Text('Log out'),
+                                        ),
+                                      ],
+                                    );
+                                  },
+                                ) ??
+                                false;
+                            if (!shouldLogout) {
+                              return;
+                            }
+
                             await authController.logOut();
                             if (context.mounted) {
                               await Navigator.pushNamedAndRemoveUntil(

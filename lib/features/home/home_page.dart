@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 import 'package:latlong2/latlong.dart' as geo;
@@ -23,6 +24,7 @@ part 'widgets/home_filter_section.dart';
 part 'widgets/home_map_preview.dart';
 part 'widgets/home_recommendation_list.dart';
 part 'widgets/home_restroom_editor.dart';
+part 'widgets/home_restroom_details.dart';
 
 const geo.LatLng _defaultMapCenter = geo.LatLng(49.839683, 24.029717);
 
@@ -37,7 +39,7 @@ class _HomePageState extends State<HomePage> {
   late final TextEditingController _searchController;
   late final ScrollController _scrollController;
   final GlobalKey<_MapPreviewState> _mapKey = GlobalKey<_MapPreviewState>();
-  String? _selectedRestroomId;
+  int? _selectedRestroomId;
   geo.LatLng? _userLocation;
   bool _isLocationActive = false;
 
@@ -90,6 +92,12 @@ class _HomePageState extends State<HomePage> {
         _userLocation = null;
       }
     });
+    if (!mounted) {
+      return;
+    }
+    context.read<RestroomController>().updateUserLocation(
+      isActive ? _userLocation : null,
+    );
   }
 
   void _handleUserLocationChanged(geo.LatLng? location) {
@@ -99,9 +107,94 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       _userLocation = location;
     });
+    if (!mounted) {
+      return;
+    }
+    context.read<RestroomController>().updateUserLocation(location);
+  }
+
+  Future<bool> _ensureAuthenticated({required String actionDescription}) async {
+    final authState = context.read<AuthController>().state;
+    final isAuthenticated =
+        authState.status == AuthStatus.authenticated &&
+        authState.profile != null;
+    if (isAuthenticated) {
+      return true;
+    }
+
+    if (!mounted) {
+      return false;
+    }
+
+    final shouldLogin =
+        await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) {
+            return AlertDialog(
+              title: const Text('Log in required'),
+              content: Text('Log in to $actionDescription.'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
+                  child: const Text('Not now'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                  child: const Text('Log in'),
+                ),
+              ],
+            );
+          },
+        ) ??
+        false;
+
+    if (!shouldLogin) {
+      _showAuthReminder(actionDescription);
+      return false;
+    }
+
+    if (!mounted) {
+      return false;
+    }
+
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final loggedIn =
+        await navigator.pushNamed<bool>(AppRouter.login) ?? false;
+
+    if (!mounted) {
+      return false;
+    }
+
+    if (loggedIn ||
+        context.read<AuthController>().state.status ==
+            AuthStatus.authenticated) {
+      return true;
+    }
+
+    _showAuthReminder(actionDescription);
+    return false;
+  }
+
+  void _showAuthReminder(String actionDescription) {
+    if (!mounted) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('Log in to $actionDescription.')));
   }
 
   Future<void> _openRestroomEditor({Restroom? restroom}) async {
+    final actionDescription = restroom == null
+        ? 'add restrooms'
+        : 'edit restrooms';
+    if (!await _ensureAuthenticated(actionDescription: actionDescription)) {
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
     final controller = context.read<RestroomController>();
     final messenger = ScaffoldMessenger.of(context);
     final result = await showModalBottomSheet<bool>(
@@ -162,6 +255,12 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _confirmDelete(Restroom restroom) async {
+    if (!await _ensureAuthenticated(actionDescription: 'delete restrooms')) {
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
     final messenger = ScaffoldMessenger.of(context);
     final controller = context.read<RestroomController>();
     final shouldDelete =
@@ -201,6 +300,16 @@ class _HomePageState extends State<HomePage> {
       ..showSnackBar(SnackBar(content: Text('"${restroom.name}" removed.')));
   }
 
+  Future<void> _handleToggleFavorite(
+    RestroomController controller,
+    Restroom restroom,
+  ) async {
+    if (!await _ensureAuthenticated(actionDescription: 'manage favourites')) {
+      return;
+    }
+    await controller.toggleFavorite(restroom.id);
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = context.watch<AuthController>().state;
@@ -227,7 +336,7 @@ class _HomePageState extends State<HomePage> {
           return LayoutBuilder(
             builder: (context, constraints) {
               final isWide = constraints.maxWidth >= 960;
-              final highlightedIds = state.filteredRestrooms
+              final Set<int> highlightedIds = state.filteredRestrooms
                   .map((restroom) => restroom.id)
                   .toSet();
               if (_selectedRestroomId != null) {
@@ -255,6 +364,8 @@ class _HomePageState extends State<HomePage> {
                 locationActive: _isLocationActive,
                 onLocationActiveChanged: _handleLocationActiveChanged,
                 onUserLocationChanged: _handleUserLocationChanged,
+                onToggleFavorite: (restroom) =>
+                    _handleToggleFavorite(controller, restroom),
               );
 
               if (isWide) {

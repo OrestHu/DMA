@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:my_project/core/connectivity_controller.dart';
 import 'package:my_project/core/navigation/app_router.dart';
 import 'package:my_project/core/widgets/app_page_layout.dart';
 import 'package:my_project/core/widgets/app_text_field.dart';
@@ -180,6 +181,20 @@ class _LoginFormBodyState extends State<_LoginFormBody> {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
 
+    final connectivity = context.read<ConnectivityController>();
+    final hasConnection = await connectivity.refreshStatus();
+
+    if (!hasConnection) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('No internet connection. Please try again later.'),
+          ),
+        );
+      return;
+    }
+
     final result = await controller.logIn(
       email: _emailController.text.trim(),
       password: _passwordController.text,
@@ -190,7 +205,11 @@ class _LoginFormBodyState extends State<_LoginFormBody> {
     }
 
     if (result.isSuccess) {
-      await navigator.pushReplacementNamed(AppRouter.home);
+      if (navigator.canPop()) {
+        navigator.pop(true);
+      } else {
+        await navigator.pushReplacementNamed(AppRouter.home);
+      }
     } else if (result.message != null) {
       messenger
         ..hideCurrentSnackBar()

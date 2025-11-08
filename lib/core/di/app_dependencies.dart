@@ -1,8 +1,10 @@
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:my_project/core/navigation/app_router.dart';
 import 'package:my_project/data/datasources/auth_local_data_source.dart';
 import 'package:my_project/data/datasources/restroom_local_data_source.dart';
 import 'package:my_project/data/repositories/auth_repository_impl.dart';
 import 'package:my_project/data/repositories/restroom_repository_impl.dart';
+import 'package:my_project/data/storage/secure_storage.dart';
 import 'package:my_project/data/storage/shared_preferences_storage.dart';
 import 'package:my_project/domain/usecases/authenticate_user.dart';
 import 'package:my_project/domain/usecases/get_current_user.dart';
@@ -26,6 +28,7 @@ class AppDependencies {
     required this.getRestroomFilter,
     required this.saveRestroomFilter,
     required this.initialRoute,
+    required this.connectivity,
   });
 
   final AuthenticateUser authenticateUser;
@@ -38,11 +41,13 @@ class AppDependencies {
   final GetRestroomFilter getRestroomFilter;
   final SaveRestroomFilter saveRestroomFilter;
   final String initialRoute;
+  final Connectivity connectivity;
 
   static Future<AppDependencies> bootstrap() async {
-    final storage = await SharedPreferencesStorage.create();
-    final authLocalDataSource = AuthLocalDataSourceImpl(storage);
-    final restroomLocalDataSource = RestroomLocalDataSourceImpl(storage);
+    final sharedStorage = await SharedPreferencesStorage.create();
+    final secureStorage = await SecureKeyValueStorage.create();
+    final authLocalDataSource = AuthLocalDataSourceImpl(secureStorage);
+    final restroomLocalDataSource = RestroomLocalDataSourceImpl(sharedStorage);
     final authRepository = AuthRepositoryImpl(authLocalDataSource);
     final restroomRepository = RestroomRepositoryImpl(restroomLocalDataSource);
 
@@ -52,9 +57,7 @@ class AppDependencies {
     final logoutUser = LogoutUser(authRepository);
     final updateProfile = UpdateProfile(authRepository);
 
-    final currentUser = await authRepository.currentUser();
-    final initialRoute =
-        currentUser == null ? AppRouter.login : AppRouter.home;
+    final connectivity = Connectivity();
 
     return AppDependencies(
       authenticateUser: authenticateUser,
@@ -66,7 +69,8 @@ class AppDependencies {
       saveRecommendedRestrooms: SaveRecommendedRestrooms(restroomRepository),
       getRestroomFilter: GetRestroomFilter(restroomRepository),
       saveRestroomFilter: SaveRestroomFilter(restroomRepository),
-      initialRoute: initialRoute,
+      initialRoute: AppRouter.home,
+      connectivity: connectivity,
     );
   }
 }

@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:my_project/core/connectivity_controller.dart';
+import 'package:my_project/core/widgets/connectivity_banner.dart';
+import 'package:provider/provider.dart';
 
 class AppPageLayout extends StatelessWidget {
   const AppPageLayout({
@@ -45,8 +48,57 @@ class AppPageLayout extends StatelessWidget {
             actions: trailingAction == null ? null : [trailingAction!],
           ),
           floatingActionButton: floatingActionButton,
-          body: content,
+          body: Column(
+            children: [
+              const ConnectivityBanner(),
+              Expanded(
+                child: _ConnectivityAwareContent(child: content),
+              ),
+            ],
+          ),
         );
+      },
+    );
+  }
+}
+
+class _ConnectivityAwareContent extends StatefulWidget {
+  const _ConnectivityAwareContent({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ConnectivityAwareContent> createState() =>
+      _ConnectivityAwareContentState();
+}
+
+class _ConnectivityAwareContentState extends State<_ConnectivityAwareContent> {
+  ConnectionStatus? _previousStatus;
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<ConnectivityController>(
+      builder: (context, controller, _) {
+        final status = controller.status;
+        if (_previousStatus != status &&
+            status == ConnectionStatus.disconnected) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) {
+              return;
+            }
+            final messenger = ScaffoldMessenger.of(context);
+            messenger
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text('Internet connection lost.'),
+                  duration: Duration(seconds: 3),
+                ),
+              );
+          });
+        }
+        _previousStatus = status;
+        return widget.child;
       },
     );
   }

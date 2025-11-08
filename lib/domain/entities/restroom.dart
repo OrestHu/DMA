@@ -28,7 +28,7 @@ class Restroom {
     this.isFavorite = false,
   });
 
-  final String id;
+  final int id;
   final String name;
   final int distanceMeters;
   final double rating;
@@ -50,7 +50,7 @@ class Restroom {
   }
 
   Restroom copyWith({
-    String? id,
+    int? id,
     String? name,
     int? distanceMeters,
     double? rating,
